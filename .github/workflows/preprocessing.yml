@@ -1,0 +1,89 @@
+name: CI - Automated Preprocessing Pipeline
+# Fathi Ananda Mas'ud | fathiananda00@gmail.com
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "iris_raw.csv"
+      - "preprocessing/**"
+  workflow_dispatch:
+
+jobs:
+  preprocessing:
+    runs-on: ubuntu-latest
+
+    steps:
+      # ── 1. Checkout ───────────────────────────────────────────────────────────
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # ── 2. Set Up Python ──────────────────────────────────────────────────────
+      - name: Set Up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.7"
+
+      # ── 3. Install Dependencies ───────────────────────────────────────────────
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas==2.2.3 numpy==1.26.4 scikit-learn==1.5.2
+
+      # ── 4. Verify Raw Dataset ─────────────────────────────────────────────────
+      - name: Verify Raw Dataset
+        run: |
+          python -c "
+          import os, pandas as pd
+          from sklearn.datasets import load_iris
+          if not os.path.exists('iris_raw.csv'):
+              iris = load_iris(as_frame=True)
+              df = iris.frame
+              df.columns = ['sepal_length','sepal_width','petal_length','petal_width','target']
+              df.to_csv('iris_raw.csv', index=False)
+              print(f'Raw dataset generated: {df.shape}')
+          else:
+              df = pd.read_csv('iris_raw.csv')
+              print(f'Raw dataset loaded: {df.shape}')
+          "
+
+      # ── 5. Run Automated Preprocessing ────────────────────────────────────────
+      - name: Run Automated Preprocessing
+        run: |
+          python preprocessing/automate_Fathi-Ananda-Masud.py \
+            --input iris_raw.csv \
+            --output iris_preprocessing
+
+      # ── 6. Validate Preprocessing Output ─────────────────────────────────────
+      - name: Validate Preprocessing Output
+        run: |
+          python -c "
+          import pandas as pd, os
+          for f in ['iris_preprocessing/iris_preprocessing.csv',
+                    'iris_preprocessing/iris_preprocessing_train.csv',
+                    'iris_preprocessing/iris_preprocessing_test.csv']:
+              if os.path.exists(f):
+                  df = pd.read_csv(f)
+                  print(f'OK {f}: {df.shape}')
+              else:
+                  raise FileNotFoundError(f'Missing: {f}')
+          print('All preprocessing outputs valid!')
+          "
+
+      # ── 7. Upload Preprocessed Dataset ────────────────────────────────────────
+      - name: Upload Preprocessed Dataset
+        uses: actions/upload-artifact@v4
+        with:
+          name: preprocessed-dataset-${{ github.run_number }}
+          path: iris_preprocessing/
+          retention-days: 30
+
+      # ── 8. Commit Preprocessed Data Back to Repo ──────────────────────────────
+      - name: Commit Preprocessed Data to Repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add iris_preprocessing/ || true
+          git diff --cached --quiet || git commit -m "chore: update preprocessed dataset [skip ci]"
+          git push || echo "Nothing to push"
